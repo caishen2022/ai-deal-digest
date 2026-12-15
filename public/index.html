@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 优惠帖速读</title>
+<style>
+  :root { color-scheme: light dark; --accent:#e8590c; --card:#8882; --muted:#888; }
+  * { box-sizing:border-box; }
+  body { font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; margin:0; padding:24px 16px 48px; }
+  main { max-width:760px; margin:0 auto; }
+  h1 { font-size:26px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 18px; font-size:14px; }
+  textarea { width:100%; min-height:150px; padding:12px; font-size:15px; line-height:1.6; border:1px solid #8886; border-radius:10px; background:transparent; color:inherit; resize:vertical; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; align-items:center; }
+  button { padding:10px 18px; font-size:15px; border-radius:10px; border:1px solid #8886; background:transparent; color:inherit; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button:disabled { opacity:.55; cursor:wait; }
+  button.sample { padding:6px 12px; font-size:13px; }
+  .badge { font-size:12px; color:var(--muted); }
+  .banner { display:none; border:1px dashed #e8590c; color:#e8590c; border-radius:10px; padding:10px 12px; font-size:13px; line-height:1.6; margin:0 0 14px; }
+  .banner.show { display:block; }
+  .count { font-size:12px; color:var(--muted); margin-left:auto; }
+  .count.over { color:#d6336c; font-weight:600; }
+  @media (max-width:560px){ body{padding:16px 12px 40px} h1{font-size:22px} button{min-height:44px} button.primary{flex:1} .grid{grid-template-columns:1fr} }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin-top:18px; }
+  .card { border:1px solid #8884; border-radius:12px; padding:14px; background:var(--card); }
+  .card h2 { font-size:13px; margin:0 0 6px; color:var(--accent); letter-spacing:.05em; }
+  .card .value { font-size:15px; line-height:1.6; white-space:pre-wrap; word-break:break-word; }
+  .card .value.missing { color:var(--muted); }
+  .card blockquote { margin:10px 0 0; padding:8px 10px; border-left:3px solid var(--accent); font-size:13px; color:var(--muted); line-height:1.6; }
+  .warn { border-color:#e8590c88; }
+  #error { color:#d6336c; min-height:20px; font-size:14px; }
+  footer { margin-top:28px; font-size:12px; color:var(--muted); line-height:1.7; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🎁 AI 优惠帖速读</h1>
+  <p class="sub">粘贴优惠帖原文，一眼看清福利、门槛、步骤、截止和绑卡续费陷阱。原文没写的标「未说明」，不猜测。</p>
+
+  <p class="banner" id="mockBanner">⚠️ 演示模式（mock）：当前未接入真实 AI 模型，结果由本地规则提取，仅供演示流程；接入 Nebius 模型后此提示自动消失。</p>
+  <textarea id="input" maxlength="9000" aria-label="优惠帖原文" placeholder="把优惠帖原文粘贴到这里…（上限 8000 字）"></textarea>
+  <div class="row">
+    <button class="primary" id="analyze">分析</button>
+    <button class="sample" data-sample="a">样例 A · 完整型</button>
+    <button class="sample" data-sample="b">样例 B · 缺截止</button>
+    <button class="sample" data-sample="c">样例 C · 绑卡续费</button>
+    <span class="badge" id="mode"></span><span class="count" id="count">0 / 8000 字</span>
+  </div>
+  <div id="error" role="alert"></div>
+  <section class="grid" id="result" hidden></section>
+  <div class="row" id="copyRow" hidden><button id="copy">复制摘要</button></div>
+
+  <footer>模型：Nebius Token Factory 开源模型（服务端调用，Key 不进浏览器）。结果仅整理原文，领取前请以活动官方页面为准。</footer>
+</main>
+<script>
+const SAMPLES = {
+  a: "Nebius 新用户专享：注册即得 $100 Token Factory 额度，12 月 20 日 15:59 前提交作品可参与评选；领取步骤：1. 用邮箱注册 Nebius 账号 2. 在控制台领取额度 3. 部署一个 AI 应用；无需绑卡，到期不自动续费。",
+  b: "XX 云限时福利：新用户首单立减 50 元，领取步骤：注册账号后在活动页点击领取，满 100 元可用；无需绑卡。",
+  c: "YY 会员首月 1 元开通，须绑定信用卡，开通即视为同意到期按 29 元/月自动续费，可在到期前 24 小时在设置中取消；活动截止 12 月 18 日 23:59。"
+};
+const LABELS = { benefit:"🎁 活动福利", requirements:"🚪 参加门槛", steps:"👣 领取步骤", deadline:"⏰ 截止时间", card_renewal:"💳 绑卡 / 续费条件" };
+const $ = (id) => document.getElementById(id);
+let lastSummary = "";
+
+function updateCount(){ const n=$("input").value.length; $("count").textContent=n+" / 8000 字"; $("count").classList.toggle("over", n>8000); }
+$("input").addEventListener("input", updateCount);
+document.querySelectorAll("[data-sample]").forEach((btn) =>
+  btn.addEventListener("click", () => { $("input").value = SAMPLES[btn.dataset.sample]; $("error").textContent = ""; updateCount(); }));
+
+fetch("/api/health").then(r => r.json()).then(h => {
+  $("mode").textContent = h.mock ? "当前为 mock 演示模式（规则提取，非真实 AI）" : "模型：" + h.model;
+  $("mockBanner").classList.toggle("show", !!h.mock);
+}).catch(() => { $("error").textContent = "无法连接服务，请刷新页面重试。"; });
+
+$("analyze").addEventListener("click", async () => {
+  const text = $("input").value.trim();
+  $("error").textContent = "";
+  if (!text) { $("error").textContent = "请先粘贴优惠帖原文，或点一个样例试试。"; $("input").focus(); return; }
+  if (text.length > 8000) { $("error").textContent = "原文太长（" + text.length + " 字，上限 8000 字），请删减后再分析。"; return; }
+  const btn = $("analyze");
+  btn.disabled = true; btn.textContent = "分析中…";
+  try {
+    const resp = await fetch("/api/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || ("服务返回 HTTP " + resp.status + "，请稍后重试"));
+    render(data.result);
+    $("mode").textContent = data.mock ? "mock 演示模式（规则提取，非真实 AI）" : "模型：" + data.model;
+    $("mockBanner").classList.toggle("show", !!data.mock);
+  } catch (e) {
+    $("error").textContent = "分析失败：" + (e.name === "AbortError" ? "请求超时，请重试" : e.message) + "。原文已保留，可直接重试。";
+  } finally {
+    btn.disabled = false; btn.textContent = "分析";
+  }
+});
+
+function render(result) {
+  const box = $("result");
+  box.innerHTML = "";
+  const lines = [];
+  for (const key of Object.keys(LABELS)) {
+    const item = result[key] || { value: "未说明", evidence: "" };
+    const missing = item.value === "未说明";
+    const card = document.createElement("article");
+    card.className = "card" + (key === "card_renewal" && /自动续费|绑定信用卡/.test(item.value) && !/不自动续费/.test(item.value) ? " warn" : "");
+    const h = document.createElement("h2"); h.textContent = LABELS[key];
+    const v = document.createElement("div"); v.className = "value" + (missing ? " missing" : ""); v.textContent = item.value;
+    card.append(h, v);
+    if (item.evidence) {
+      const q = document.createElement("blockquote"); q.textContent = "原文：「" + item.evidence + "」";
+      card.append(q);
+    }
+    box.append(card);
+    lines.push(LABELS[key].replace(/^\S+\s/, "") + "：" + item.value);
+  }
+  lastSummary = lines.join("\n");
+  box.hidden = false;
+  $("copyRow").hidden = false;
+}
+
+$("copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(lastSummary); }
+  catch { const ta=document.createElement("textarea"); ta.value=lastSummary; document.body.append(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+  $("copy").textContent = "已复制 ✓";
+  setTimeout(() => $("copy").textContent = "复制摘要", 1500);
+});
+</script>
+</body>
+</html>
