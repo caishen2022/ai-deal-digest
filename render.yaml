@@ -1,0 +1,20 @@
+# Render Blueprint — free-tier web service for AI Deal Digest.
+# Deploy: Render Dashboard -> New -> Blueprint -> connect the public GitHub repo.
+# The API key is NOT stored here: set NEBIUS_API_KEY in the Render dashboard
+# (Environment tab) or when prompted by the Blueprint sync (sync: false).
+services:
+  - type: web
+    name: ai-deal-digest
+    runtime: node
+    plan: free
+    buildCommand: "true" # zero dependencies, nothing to build
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NEBIUS_API_KEY
+        sync: false # paste the real Nebius Token Factory key in Render only; never commit it
+      - key: NEBIUS_MODEL
+        value: Qwen/Qwen3-30B-A3B-Instruct-2507 # confirm exact model ID in the Token Factory console
+      - key: NEBIUS_BASE_URL
+        value: https://api.tokenfactory.us-north1.nebius.com/v1/
+      # Without NEBIUS_API_KEY the app still runs in clearly-labelled mock mode.

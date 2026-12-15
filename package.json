@@ -1,0 +1,1 @@
+{"description":"AI 优惠帖速读 — paste a deal post, get perks / requirements / steps / deadline / card & auto-renewal terms with source excerpts. Powered by Nebius Token Factory open models.","engines":{"node":">=18"},"name":"deal-digest","private":true,"scripts":{"start":"node server.js","test":"node test.mjs"},"type":"module","version":"0.1.0"}
